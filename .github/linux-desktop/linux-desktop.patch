@@ -1,120 +1,69 @@
 diff --git a/apps/desktop/scripts/desktop-build-paths.d.mts b/apps/desktop/scripts/desktop-build-paths.d.mts
-index aaf7159d44..de5bedae53 100644
+index aaf7159..de5beda 100644
 --- a/apps/desktop/scripts/desktop-build-paths.d.mts
 +++ b/apps/desktop/scripts/desktop-build-paths.d.mts
-@@ -46,7 +46,7 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environ
-  * @returns Platform and architecture of the prepared payload.
-  */
+@@ -48,3 +48,3 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environ
  export function desktopTargetPlatform(target: DesktopAutoUpdateTarget): {
 -  readonly platform: 'darwin' | 'win32'
 +  readonly platform: 'darwin' | 'win32' | 'linux'
    readonly arch: 'arm64' | 'x64'
- }
- 
 diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
-index edfd9cdf78..86077edc89 100644
+index edfd9cd..86077ed 100644
 --- a/apps/desktop/scripts/desktop-build-paths.mjs
 +++ b/apps/desktop/scripts/desktop-build-paths.mjs
-@@ -4,14 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path'
- 
- const APP_ROOT = resolve(import.meta.dirname, '..')
+@@ -6,3 +6,3 @@ const APP_ROOT = resolve(import.meta.dirname, '..')
  const BUILD_ROOT = join(APP_ROOT, '.desktop-build')
 -const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
 +const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
  
- /**
-  * Resolve the fixed build target selected by a packaging environment.
-  * @param {NodeJS.ProcessEnv} env - Packaging environment.
-  * @param {NodeJS.Platform} hostPlatform - Build-host platform used when no target override exists.
+@@ -13,3 +13,3 @@ const SUPPORTED_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64'])
   * @param {string} hostArch - Build-host architecture used when no target override exists.
 - * @returns {'mac-arm64' | 'mac-x64' | 'win-x64'} Supported Desktop target name.
 + * @returns {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} Supported Desktop target name.
   */
- export function resolveDesktopBuildTarget(
-   env = process.env,
-@@ -26,7 +26,7 @@ export function resolveDesktopBuildTarget(
-   if (!SUPPORTED_TARGETS.has(target)) {
-     throw new Error(`desktop build paths: unsupported target ${target}`)
+@@ -28,3 +28,3 @@ export function resolveDesktopBuildTarget(
    }
 -  return /** @type {'mac-arm64' | 'mac-x64' | 'win-x64'} */ (target)
 +  return /** @type {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} */ (target)
  }
- 
- function assertSupportedTarget(target) {
-@@ -37,7 +37,7 @@ function assertSupportedTarget(target) {
- 
- /**
+@@ -39,3 +39,3 @@ function assertSupportedTarget(target) {
   * Return the mutable preparation and artifact directories owned by one release target.
 - * @param {'mac-arm64' | 'mac-x64' | 'win-x64'} target - Supported Desktop target name.
 + * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} target - Supported Desktop target name.
   * @param {NodeJS.ProcessEnv} environment - Packaging environment with an optional absolute cache directory.
-  * @returns {{ root: string, artifacts: string, unsignedArtifacts: string, unnotarizedArtifacts: string, runtime: string, packageSet: string, dsh: string, dshPnpm: string, electron: string, packedDsh: string, packedVendor: string, packedLandlock: string, downloads: string, pnpmStore: string }} Target paths plus shared download and package caches.
-  */
-@@ -70,8 +70,8 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
- /**
-  * Return the platform and architecture of the payload one release target prepares.
+@@ -72,4 +72,4 @@ export function desktopTargetBuildPaths(target, environment = process.env) {
   * Windows is prepared as x64 only, so this differs from the build host on an arm64 Windows machine.
 - * @param {'mac-arm64' | 'mac-x64' | 'win-x64'} target - Supported Desktop target name.
 - * @returns {{ platform: 'darwin' | 'win32', arch: 'arm64' | 'x64' }} Platform and architecture of the prepared payload.
 + * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'} target - Supported Desktop target name.
 + * @returns {{ platform: 'darwin' | 'win32' | 'linux', arch: 'arm64' | 'x64' }} Platform and architecture of the prepared payload.
   */
- export function desktopTargetPlatform(target) {
-   assertSupportedTarget(target)
-@@ -79,6 +79,7 @@ export function desktopTargetPlatform(target) {
-     'mac-arm64': { platform: 'darwin', arch: 'arm64' },
-     'mac-x64': { platform: 'darwin', arch: 'x64' },
+@@ -81,2 +81,3 @@ export function desktopTargetPlatform(target) {
      'win-x64': { platform: 'win32', arch: 'x64' },
 +    'linux-x64': { platform: 'linux', arch: 'x64' },
    })
-   return targets[target]
- }
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index a777a0582e..134134d265 100644
+index 3478a30..310b059 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -35,6 +35,13 @@ import {
-   writeMacOSAppUpdateConfig,
- } from './macos-app-update-config.mjs'
- 
-+/**
-+ * Feed of the fork's unsigned Linux builds. One dedicated GitHub release holds the channel
-+ * metadata for the newest build, so the installed app polls a URL that never carries a version
-+ * and the release that ships the binary stays versioned.
-+ */
-+const LINUX_UPDATE_FEED_DEFAULT = 'https://github.com/NicoKam/deepseek-harness/releases/download/linux-feed/'
-+
- /**
-  * Create electron-builder configuration from one release environment.
-  * @param {NodeJS.ProcessEnv} env - Packaging environment.
-@@ -66,7 +73,7 @@ export function createElectronBuilderConfig(
-   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
-   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
+@@ -70,3 +70,3 @@ export function createElectronBuilderConfig(
    const packagesWindows = resolvedPlatform === 'win32'
 -  const policy = packagesMacOS && unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
 +  const policy = unsigned && (packagesMacOS || resolvedPlatform === 'linux') ? undefined : resolveDesktopPolicyEnvironment(env)
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
-   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
-   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -99,7 +106,14 @@ export function createElectronBuilderConfig(
-   if (windowsSigner !== undefined) {
-     installWindowsNsisBootstrapSigner({ sign: windowsSigner })
+@@ -104,3 +104,10 @@ export function createElectronBuilderConfig(
    }
 -  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
-+  // Unsigned builds have no signed COS feed, but the Linux AppImage still publishes `app-update.yml`
-+  // and the channel metadata: electron-updater replaces the running AppImage in place, so this is the
-+  // one platform that can update without a signature to verify against.
++  // Unsigned builds have no signed COS feed, but the Linux AppImage still publishes app-update.yml and
++  // channel metadata: electron-updater rewrites the running AppImage in place on that one platform.
 +  const update = unsigned
 +    ? (resolvedPlatform === 'linux'
-+        ? { channel: 'nightly', publicUrl: env.DSH_DESKTOP_LINUX_UPDATE_FEED ?? LINUX_UPDATE_FEED_DEFAULT }
++        ? { channel: 'nightly', publicUrl: env.DSH_DESKTOP_LINUX_UPDATE_FEED
++            ?? 'https://github.com/NicoKam/deepseek-harness/releases/download/linux-feed/' }
 +        : undefined)
 +    : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
    if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
-   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
-   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
-@@ -120,9 +134,15 @@ export function createElectronBuilderConfig(
-     // The default copyright uses author.name; this line names the product instead.
-     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
+@@ -125,5 +132,11 @@ export function createElectronBuilderConfig(
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
 -    artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
 +    // Linux drops the version: electron-updater rewrites the running AppImage under the same name, so
@@ -128,24 +77,17 @@ index a777a0582e..134134d265 100644
 +    // Linux Host runs on the bundled Node, which cannot read ASAR, so its application directory stays unpacked.
 +    asar: resolvedPlatform !== 'linux',
      electronDist: buildPaths.electron,
-     electronFuses: { runAsNode: true },
-     beforeBuild: async () => {
-@@ -255,7 +275,9 @@ export function createElectronBuilderConfig(
-       target: ['nsis'],
-     },
+@@ -261,3 +274,5 @@ export function createElectronBuilderConfig(
      linux: {
 +      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
        category: 'Development',
 +      executableName: 'deepseek-harness',
        target: ['AppImage'],
-     },
-     nsis: {
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index d2b9e14200..588aadd457 100644
+index d2b9e14..588aadd 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
 +++ b/apps/desktop/scripts/prepare-cli.ts
-@@ -1,17 +1,36 @@
- /** Package terminal launch scripts that reuse the installed Electron runtime. */
+@@ -2,5 +2,23 @@
  
 -import { chmodSync, copyFileSync, mkdirSync } from 'node:fs'
 +import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -170,14 +112,12 @@ index d2b9e14200..588aadd457 100644
 +`
 +
  /**
-  * Copy the platform launcher into the application's public command directory.
-  * @param destination - Physical runtime/cli directory prepared for the application.
-  * @param platform - Target Desktop operating system.
+@@ -10,3 +28,3 @@ import { join } from 'node:path'
   */
 -export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32'): void {
 +export function prepareDesktopCli(destination: string, platform: string): void {
    const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
-   const command = join(destination, 'bin', name)
+@@ -14,4 +32,5 @@ export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win
    mkdirSync(join(destination, 'bin'), { recursive: true })
 -  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
 -  if (platform === 'darwin') chmodSync(command, 0o755)
@@ -186,12 +126,10 @@ index d2b9e14200..588aadd457 100644
 +  if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index a069888036..7c3ec18988 100644
+index be3c108..9540cc8 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
-@@ -44,7 +44,11 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
- const RUNTIME_ROOT = BUILD_PATHS.runtime
- const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
+@@ -47,3 +47,7 @@ const PNPM_BUILD_STATE = BUILD_PATHS.dshPnpm
  const PACKAGE_SET_ROOT = BUILD_PATHS.packageSet
 -const NODE = join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
 +// Linux runs the Host under the bundled Node, whose C++ runtime matches the shipped native modules;
@@ -200,15 +138,11 @@ index a069888036..7c3ec18988 100644
 +  ? join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
 +  : join(BUILD_PATHS.electron, process.platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
  const PNPM = join(RUNTIME_ROOT, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
- 
- function manifestVersion(path: string, subject: string): string {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 4e33853272..2aae1a943d 100644
+index 4e33853..2aae1a9 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
-@@ -17,23 +17,22 @@ import { prepareCommandLink } from './prepare-command-link.ts'
- const BUILD_PATHS = resolveDesktopTargetBuildPaths()
- const RUNTIME_ROOT = BUILD_PATHS.runtime
+@@ -19,6 +19,5 @@ const RUNTIME_ROOT = BUILD_PATHS.runtime
  
 -type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
  
@@ -216,82 +150,51 @@ index 4e33853272..2aae1a943d 100644
 -async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
 +async function prepareElectron({ platform, arch }: { platform: string, arch: string }): Promise<string> {
    const require = createRequire(import.meta.url)
-   const { version } = require('electron/package.json') as { version: string }
-   const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
-     () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
-   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
+@@ -29,3 +28,3 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
    await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
 -  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron')
 +  const executable = join(BUILD_PATHS.electron, platform === 'win32' ? 'electron.exe' : platform === 'linux' ? 'electron' : 'Electron.app/Contents/MacOS/Electron')
    return execFileSync(executable, ['-p', 'process.versions.node'], {
-     encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-   }).trim()
- }
+@@ -35,3 +34,3 @@ async function prepareElectron({ platform, arch }: DesktopTarget): Promise<strin
  
 -function prepareCli({ platform, arch }: DesktopTarget): void {
 +function prepareCli({ platform, arch }: { platform: string, arch: 'arm64' | 'x64' }): void {
    cpSync(join(import.meta.dirname, 'node-bin'), join(RUNTIME_ROOT, 'bin'), { recursive: true })
-   chmodSync(join(RUNTIME_ROOT, 'bin', 'node'), 0o755)
-   const cli = join(RUNTIME_ROOT, 'cli')
-@@ -51,23 +50,26 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
- async function main(): Promise<void> {
-   const { values } = parseArgs({ options: { 'defer-primary-runtime-smoke': { type: 'boolean', default: false } } })
+@@ -53,2 +52,5 @@ async function main(): Promise<void> {
    const target = desktopTargetPlatform(resolveDesktopBuildTarget())
 +  // The requested target platform may be Linux, which the publisher-facing union does not enumerate.
 +  const targetPlatform: string = process.env.DSH_DESKTOP_TARGET_PLATFORM ?? target.platform
 +  const payload = { platform: targetPlatform, arch: target.arch }
    rmSync(RUNTIME_ROOT, { recursive: true, force: true })
-   mkdirSync(RUNTIME_ROOT, { recursive: true })
-   const preparePrimary = () => packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:primary-runtime',
-     () => preparePrimaryRuntime({ deferSmoke: values['defer-primary-runtime-smoke'] }))
-   let nodeVersion: string
+@@ -59,3 +61,3 @@ async function main(): Promise<void> {
    if (target.platform === 'win32') {
 -    const [electron, primary] = await Promise.allSettled([prepareElectron(target), preparePrimary()])
 +    const [electron, primary] = await Promise.allSettled([prepareElectron(payload), preparePrimary()])
      if (electron.status === 'rejected') throw electron.reason
-     if (primary.status === 'rejected') throw primary.reason
-     nodeVersion = electron.value
+@@ -64,3 +66,3 @@ async function main(): Promise<void> {
    } else {
 -    nodeVersion = await prepareElectron(target)
 +    nodeVersion = await prepareElectron(payload)
      await preparePrimary()
-   }
-   const { pnpm } = await readPrimaryRuntime(join(RUNTIME_ROOT, 'primary-runtime'))
+@@ -69,3 +71,3 @@ async function main(): Promise<void> {
    if (pnpm === undefined) throw new Error('desktop runtime: primary-runtime manifest has no pnpm version')
 -  await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(target) })
 +  await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'prepare:cli', async () => { prepareCli(payload) })
    writeFileSync(join(RUNTIME_ROOT, 'versions.json'), `${JSON.stringify({
-     schemaVersion: 1,
-     node: nodeVersion,
 diff --git a/apps/desktop/scripts/upload-target.ts b/apps/desktop/scripts/upload-target.ts
-index 831d8096f0..71b4ce2733 100644
+index 831d809..71b4ce2 100644
 --- a/apps/desktop/scripts/upload-target.ts
 +++ b/apps/desktop/scripts/upload-target.ts
-@@ -85,7 +85,7 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
-   }
-   let fileEnvironment: NodeJS.ProcessEnv
+@@ -87,3 +87,3 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
    try {
 -    fileEnvironment = loadDesktopPackageEnvironment(desktopTargetPlatform(name).platform)
 +    fileEnvironment = loadDesktopPackageEnvironment(desktopTargetPlatform(name).platform as 'darwin' | 'win32')
    } catch (error) {
-     throw new DesktopUploadUsageError('Cannot load target dotenv; check the target dotenv file and release settings.')
-   }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index c90a110..e34569d 100644
+index c90a110..7224270 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
-@@ -6,7 +6,7 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
- import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update-settings.ts'
- import { isDesktopUpdateChannel } from './settings-file.ts'
- import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
--import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-+import { OVERLAY_CAPTION, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
- import { access, readFile, writeFile } from 'node:fs/promises'
- import { join } from 'node:path'
- import { fileURLToPath } from 'node:url'
-@@ -209,7 +209,11 @@ interface RuntimeResources {
- 
- function runtimeResources(): RuntimeResources {
+@@ -211,3 +211,7 @@ function runtimeResources(): RuntimeResources {
    const development = !app.isPackaged
 -  const node = process.execPath
 +  // Linux runs the Host on the bundled Node so native modules link the same C++ runtime; that build also
@@ -300,66 +203,47 @@ index c90a110..e34569d 100644
 +    process.platform === 'win32' ? 'node.exe' : 'node')
 +  const node = development ? process.execPath : process.platform === 'linux' ? bundledNode : process.execPath
    const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
-   const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
-     ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-@@ -278,6 +282,14 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
-       titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
-         symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
+@@ -291,2 +295,10 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
      } : {}),
-+    // Linux hides the native frame the same way Windows does; Chromium then draws the window controls
-+    // in the overlay and the client reserves the same 40 px band.
++    // Linux hides the native frame the same way Windows does, so Chromium draws the window controls
++    // in the overlay and the client reserves the same caption band.
 +    ...(process.platform === 'linux' && primary ? {
 +      titleBarStyle: 'hidden' as const,
 +      backgroundColor: chromeFallbackFill(),
 +      titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
 +        symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
 +    } : {}),
-     // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
-     // needs a transparent window background to show through the page.
-     ...(process.platform === 'darwin' ? {
-@@ -1338,7 +1350,7 @@ async function main(): Promise<void> {
-     ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
-   })
+     webPreferences: {
+@@ -1340,3 +1352,4 @@ async function main(): Promise<void> {
  
 -  if (process.platform === 'win32') {
-+  if (OVERLAY_CAPTION) {
++  // The overlay caption owns those menus on every overlay platform.
++  if (process.platform === 'win32' || process.platform === 'linux') {
      ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
-       assertDesktopSender(event, ['app'])
-       if (mainWindow === undefined || event.sender !== mainWindow.webContents
 diff --git a/apps/desktop/src/preload-mandatory-overlay.ts b/apps/desktop/src/preload-mandatory-overlay.ts
-index 8fa1c7f3e5..7f6c55a45e 100644
+index 8fa1c7f..7f6c55a 100644
 --- a/apps/desktop/src/preload-mandatory-overlay.ts
 +++ b/apps/desktop/src/preload-mandatory-overlay.ts
-@@ -2,7 +2,7 @@
- import { ipcRenderer } from 'electron'
- import { MANDATORY_IPC } from './mandatory-update-ipc.ts'
+@@ -4,3 +4,3 @@ import { MANDATORY_IPC } from './mandatory-update-ipc.ts'
  import type { MandatoryUpdateView } from './mandatory-update-window.ts'
 -import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { OVERLAY_CAPTION, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
  
- /** Keep update actions on a private channel to the shell frame; the shared product DOM is not a tamper-proof display. */
- export function installMandatoryUpdateOverlay(): void {
-@@ -26,7 +26,8 @@ export function installMandatoryUpdateOverlay(): void {
-     closing = undefined
-     if (frame === undefined) {
+@@ -28,3 +28,4 @@ export function installMandatoryUpdateOverlay(): void {
        host = document.createElement('div')
 -      host.style.cssText = `position:fixed;top:${WINDOWS_TITLEBAR_HEIGHT}px;left:0;right:0;bottom:0;z-index:2147483647`
 +      const top = OVERLAY_CAPTION ? WINDOWS_TITLEBAR_HEIGHT : 0
 +      host.style.cssText = `position:fixed;top:${top}px;left:0;right:0;bottom:0;z-index:2147483647`
        const shadow = host.attachShadow({ mode: 'closed' })
-       frame = document.createElement('iframe')
-       frame.title = state.locale.messages.mandatoryTitle
 diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index 5b9ed75661..b075696928 100644
+index 5b9ed75..b075696 100644
 --- a/apps/desktop/src/preload-windows.ts
 +++ b/apps/desktop/src/preload-windows.ts
-@@ -1,12 +1,12 @@
+@@ -1,2 +1,2 @@
 -import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { OVERLAY_CAPTION, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
  /** Synchronizes Windows context menus and caption colors with the application document. */
- import { ipcRenderer } from 'electron'
- import { DESKTOP_IPC } from './ipc.ts'
- import { installWindowsMenu } from './preload-menu.ts'
+@@ -6,5 +6,5 @@ import { installWindowsMenu } from './preload-menu.ts'
  
 -/** Install the Windows-only titlebar marker and observe application language and palette changes. */
 +/** Install the caption marker where the shell draws one, and observe language and palette changes. */
@@ -367,75 +251,40 @@ index 5b9ed75661..b075696928 100644
 -  if (process.platform !== 'win32') return
 +  if (!OVERLAY_CAPTION) return
    const mark = (): void => {
-     const root = document.documentElement
-     root.dataset.windowsTitlebar = ''
-@@ -41,7 +41,7 @@ export function syncWindowsAppearance(): void {
-       const current = JSON.stringify(values)
-       if (current === previous) return
+@@ -43,3 +43,3 @@ export function syncWindowsAppearance(): void {
        previous = current
 -      menu.update()
 +      menu?.update()
        ipcRenderer.send(DESKTOP_IPC.windowsAppearance, ...values)
-     }
-     const observer = new MutationObserver(send)
-@@ -51,7 +51,7 @@ export function syncWindowsAppearance(): void {
-     document.head.addEventListener('load', send, true)
-     window.addEventListener('pagehide', () => {
+@@ -53,3 +53,3 @@ export function syncWindowsAppearance(): void {
        observer.disconnect()
 -      menu.dispose()
 +      menu?.dispose()
        probe.remove()
-       document.head.removeEventListener('load', send, true)
-     }, { once: true })
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
-index 0de12469a8..66f386406f 100644
+index 0de1246..66f3864 100644
 --- a/apps/desktop/src/update-overlay.ts
 +++ b/apps/desktop/src/update-overlay.ts
-@@ -1,7 +1,7 @@
- /** Isolated update documents share their owner's native window and input lifetime. */
- import { WebContentsView, type BrowserWindow, type WebContents, type View } from 'electron'
+@@ -3,3 +3,3 @@ import { WebContentsView, type BrowserWindow, type WebContents, type View } from
  import type { EventEmitter } from 'node:events'
 -import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 +import { OVERLAY_CAPTION, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
  
- /** Main-owned document with no independent native window or activation state. */
- export interface DesktopUpdateOverlay {
-@@ -48,7 +48,7 @@ export class DesktopUpdateOverlays {
-     input.active++; input.revision++
-     const resize = (): void => {
+@@ -50,3 +50,3 @@ export class DesktopUpdateOverlays {
        const { width, height } = parent.getContentBounds()
 -      const top = process.platform === 'win32' ? WINDOWS_TITLEBAR_HEIGHT : 0
 +      const top = OVERLAY_CAPTION ? WINDOWS_TITLEBAR_HEIGHT : 0
        view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) })
-     }
-     const focus = (): void => {
-diff --git a/apps/desktop/src/windows-layout.ts b/apps/desktop/src/windows-layout.ts
-index 0ba4ad5c7e..de2f047820 100644
---- a/apps/desktop/src/windows-layout.ts
-+++ b/apps/desktop/src/windows-layout.ts
-@@ -2,3 +2,6 @@
- 
- /** Windows application titlebar height in device-independent pixels. */
- export const WINDOWS_TITLEBAR_HEIGHT = 40
-+
-+/** Platforms whose main window draws its caption inside Chromium's window-controls overlay. */
-+export const OVERLAY_CAPTION = process.platform === 'win32' || process.platform === 'linux'
 diff --git a/apps/desktop/tests/fixtures/pnpm-smoke.mjs b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
-index 5d16769ab4..d587ec3b6d 100644
+index 5d16769..d587ec3 100644
 --- a/apps/desktop/tests/fixtures/pnpm-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
-@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
- import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
- import { rm } from 'node:fs/promises'
+@@ -7,3 +7,3 @@ import { rm } from 'node:fs/promises'
  import { tmpdir } from 'node:os'
 -import { delimiter, join } from 'node:path'
 +import { basename, delimiter, join } from 'node:path'
  
- /**
-  * Exercise offline installation and package scripts without a system pnpm or Node installation.
-@@ -13,7 +13,11 @@ import { delimiter, join } from 'node:path'
-  * @returns {Promise<void>} Resolves after execution and removal of the private installation.
-  */
+@@ -15,3 +15,7 @@ import { delimiter, join } from 'node:path'
  export async function checkPnpm(resourcesRuntime) {
 -  assert.ok(process.versions.electron, 'Run the package-manager smoke with Electron Node mode')
 +  // Linux Desktop launches the Host on the bundled Node so native modules share its C++ runtime;
@@ -444,21 +293,13 @@ index 5d16769ab4..d587ec3b6d 100644
 +    && basename(process.execPath) === 'node'
 +  assert.ok(process.versions.electron !== undefined || bundledNodeLaunch, 'Run the package-manager smoke with Desktop Node mode')
    assert.equal(existsSync(join(resourcesRuntime, 'pnpm')), false, 'Desktop must ship only primary-runtime pnpm')
-   const primary = join(resourcesRuntime, 'primary-runtime')
-   const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
-@@ -36,7 +40,8 @@ export async function checkPnpm(resourcesRuntime) {
- const assert = require('node:assert/strict')
- assert.equal(require('desktop-pnpm-smoke-dependency').answer, 42)
+@@ -38,3 +42,4 @@ assert.equal(require('desktop-pnpm-smoke-dependency').answer, 42)
  assert.equal(process.execPath, ${JSON.stringify(process.execPath)})
 -assert.ok(process.versions.electron)
 +assert.ok(process.versions.electron !== undefined
 +  || (process.platform === 'linux' && process.execPath.endsWith('/node')))
  assert.ok(process.execArgv.includes('--expose-internals'))
- assert.equal(typeof require('internal/modules/esm/loader').getOrInitializeCascadedLoader, 'function')
- console.log('desktop-node-script-ok')
-@@ -65,5 +70,5 @@ console.log('desktop-node-script-ok')
- if (import.meta.main) {
-   assert.ok(process.argv[2], 'Pass the packaged runtime directory')
+@@ -67,3 +72,3 @@ if (import.meta.main) {
    await checkPnpm(process.argv[2])
 -  console.log('desktop pnpm: offline installation and Electron Node package script passed')
 +  console.log('desktop pnpm: offline installation and Desktop Node package script passed')
