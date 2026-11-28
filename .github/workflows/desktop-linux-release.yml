@@ -176,6 +176,7 @@ jobs:
           # next to the artifact. The binary stays in the versioned release while the feed URL stays
           # version-free, which means the file entry has to name the asset with an absolute URL.
           metadata=$(ls ./*-linux.yml | head -n 1)
+          metadata_name=$(basename "$metadata")
           export METADATA_FILE="$metadata"
           export ASSET_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/linux-desktop-v${VERSION}/$(basename "$appimage")"
           node --input-type=module -e '
@@ -189,7 +190,7 @@ jobs:
           # names serve the same metadata and neither selection ends in a missing-feed error.
           # electron-builder already names the file after the configured channel, so skip that copy.
           for name in nightly-linux.yml stable-linux.yml; do
-            [ "$metadata" = "$name" ] || cp "$metadata" "$name"
+            [ "$metadata_name" = "$name" ] || cp "$metadata" "$name"
           done
           cat nightly-linux.yml
 
