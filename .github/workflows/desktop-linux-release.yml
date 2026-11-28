@@ -3,7 +3,13 @@ name: Desktop · Linux release (follow upstream tags)
 # Builds an unsigned Linux x64 AppImage for every upstream dsh-v* tag and publishes it
 # as a fork release. The application identity stays the official one: the client is
 # built with the `official` profile (title "DeepSeek Harness", official brand mark),
-# and the artifact keeps the upstream version so it can be matched to that release.
+# and the release tag keeps the upstream version so a build can be matched to it.
+#
+# The build also publishes electron-updater channel metadata (nightly-linux.yml and
+# stable-linux.yml) into the version-independent `linux-feed` release, so an installed
+# AppImage replaces itself in place instead of requiring a fresh download. The artifact
+# name carries no version for that reason: the updater rewrites the running file, and a
+# version-free name keeps every existing desktop entry pointing at a live binary.
 
 on:
   schedule:
@@ -14,6 +20,10 @@ on:
         description: 'Upstream tag to build (dsh-v*); empty builds the newest one'
         required: false
         default: ''
+      rebuild_existing:
+        description: 'Replace the assets of an already published linux-desktop-v* release'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -46,6 +56,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.upstream_tag }}
+          REBUILD_EXISTING: ${{ inputs.rebuild_existing }}
         run: |
           set -euo pipefail
           tag="$REQUESTED_TAG"
@@ -60,7 +71,7 @@ jobs:
           version="${tag#dsh-v}"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          if gh release view "linux-desktop-v${version}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "${REBUILD_EXISTING}" != 'true' ] && gh release view "linux-desktop-v${version}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::notice::linux-desktop-v${version} already exists; nothing to build"
             echo "build=false" >> "$GITHUB_OUTPUT"
           else
@@ -151,12 +162,34 @@ jobs:
           pnpm --dir apps/desktop exec electron-builder \
             --config electron-builder.config.mjs --linux --x64 --publish never
 
-      - name: Record artifact
+      - name: Record artifact and update metadata
         if: steps.resolve.outputs.build == 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
         run: |
+          set -euo pipefail
           cd apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts
-          sha256sum ./*.AppImage | tee SHA256SUMS.txt
-          ls -lh ./*.AppImage
+          appimage=$(ls ./*.AppImage)
+          sha256sum "$appimage" | tee SHA256SUMS.txt
+          ls -lh "$appimage"
+          # The configuration declares a generic feed, so electron-builder emits the channel metadata
+          # next to the artifact. The binary stays in the versioned release while the feed URL stays
+          # version-free, which means the file entry has to name the asset with an absolute URL.
+          metadata=$(ls ./*-linux.yml | head -n 1)
+          export METADATA_FILE="$metadata"
+          export ASSET_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/linux-desktop-v${VERSION}/$(basename "$appimage")"
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs"
+            const source = readFileSync(process.env.METADATA_FILE, "utf8")
+            const rewritten = source.replace(/^(\s*(?:-\s*)?url:\s*).+$/m, (_, prefix) => prefix + process.env.ASSET_URL)
+            if (rewritten === source) throw new Error(`no file url in ${process.env.METADATA_FILE}`)
+            writeFileSync(process.env.METADATA_FILE, rewritten)
+          '
+          # The client offers a nightly and a stable channel; this fork publishes one stream, so both
+          # names serve the same metadata and neither selection ends in a missing-feed error.
+          cp "$metadata" nightly-linux.yml
+          cp "$metadata" stable-linux.yml
+          cat nightly-linux.yml
 
       - name: Publish the release
         if: steps.resolve.outputs.build == 'true'
@@ -164,6 +197,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.resolve.outputs.version }}
           TAG: ${{ steps.resolve.outputs.tag }}
+          REBUILD_EXISTING: ${{ inputs.rebuild_existing }}
         run: |
           set -euo pipefail
           artifacts=apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts
@@ -175,15 +209,45 @@ jobs:
           - Linux upstream support: the Host runs on the bundled Node 24 so native modules such as
             \`sharp\` share its C++ runtime, and the main window uses the Chromium window-controls
             overlay for a custom title bar with the in-window Application/Edit menus.
+          - The installed app updates itself through electron-updater: the channel metadata in the
+            \`linux-feed\` release points at this build, and the AppImage is replaced in place.
           - No Apple or Windows signing applies; Linux packages are not signed.
           - This is an unofficial build, not a DeepSeek release.
           EOF
-          gh release create "linux-desktop-v${VERSION}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target linux-appimage \
-            --title "DeepSeek Harness ${VERSION} · Linux x64 (unofficial)" \
-            --notes-file /tmp/notes.md \
-            "$artifacts"/*.AppImage "$artifacts"/SHA256SUMS.txt "$RUNNER_TEMP/BUILD-INFO.txt"
+          if gh release view "linux-desktop-v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "linux-desktop-v${VERSION}" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$artifacts"/*.AppImage "$artifacts"/SHA256SUMS.txt "$RUNNER_TEMP/BUILD-INFO.txt"
+            # A rebuild replaces the artifact set, so assets this run no longer produces are stale and
+            # would otherwise keep being served under the same release tag.
+            if [ "${REBUILD_EXISTING}" = 'true' ]; then
+              keep="$(basename "$artifacts"/*.AppImage) SHA256SUMS.txt BUILD-INFO.txt"
+              gh release view "linux-desktop-v${VERSION}" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+                while read -r name; do
+                  case " $keep " in
+                    *" $name "*) ;;
+                    *) echo "::notice::removing stale asset ${name}"; gh release delete-asset "linux-desktop-v${VERSION}" "$name" --repo "$GITHUB_REPOSITORY" --yes ;;
+                  esac
+                done
+            fi
+          else
+            gh release create "linux-desktop-v${VERSION}" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target linux-appimage \
+              --title "DeepSeek Harness ${VERSION} · Linux x64 (unofficial)" \
+              --notes-file /tmp/notes.md \
+              "$artifacts"/*.AppImage "$artifacts"/SHA256SUMS.txt "$RUNNER_TEMP/BUILD-INFO.txt"
+          fi
+          # The feed is refreshed only after the binary exists, so a client can never read a version
+          # whose asset is still missing.
+          if ! gh release view linux-feed --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create linux-feed \
+              --repo "$GITHUB_REPOSITORY" \
+              --latest=false \
+              --title "Linux update feed" \
+              --notes "Channel metadata read by the built-in updater of the unofficial Linux x64 builds. Install the AppImage from the matching versioned release instead of downloading from here."
+          fi
+          gh release upload linux-feed --repo "$GITHUB_REPOSITORY" --clobber \
+            "$artifacts"/nightly-linux.yml "$artifacts"/stable-linux.yml
 
       - uses: actions/upload-artifact@v4
         if: steps.resolve.outputs.build == 'true'
@@ -192,6 +256,7 @@ jobs:
           path: |
             apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*.AppImage
             apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/SHA256SUMS.txt
+            apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/*-linux.yml
             ${{ runner.temp }}/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 14

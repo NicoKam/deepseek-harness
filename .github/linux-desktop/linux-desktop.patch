@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/scripts/desktop-build-paths.d.mts b/apps/desktop/scripts/desktop-build-paths.d.mts
-index aaf7159d..de5bedae 100644
+index aaf7159d44..de5bedae53 100644
 --- a/apps/desktop/scripts/desktop-build-paths.d.mts
 +++ b/apps/desktop/scripts/desktop-build-paths.d.mts
 @@ -46,7 +46,7 @@ export function desktopTargetBuildPaths(target: DesktopAutoUpdateTarget, environ
@@ -12,7 +12,7 @@ index aaf7159d..de5bedae 100644
  }
  
 diff --git a/apps/desktop/scripts/desktop-build-paths.mjs b/apps/desktop/scripts/desktop-build-paths.mjs
-index edfd9cdf..86077edc 100644
+index edfd9cdf78..86077edc89 100644
 --- a/apps/desktop/scripts/desktop-build-paths.mjs
 +++ b/apps/desktop/scripts/desktop-build-paths.mjs
 @@ -4,14 +4,14 @@ import { isAbsolute, join, resolve } from 'node:path'
@@ -70,10 +70,24 @@ index edfd9cdf..86077edc 100644
    return targets[target]
  }
 diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
-index a777a058..441fbfb2 100644
+index a777a0582e..134134d265 100644
 --- a/apps/desktop/scripts/electron-builder-config.mjs
 +++ b/apps/desktop/scripts/electron-builder-config.mjs
-@@ -66,7 +66,7 @@ export function createElectronBuilderConfig(
+@@ -35,6 +35,13 @@ import {
+   writeMacOSAppUpdateConfig,
+ } from './macos-app-update-config.mjs'
+ 
++/**
++ * Feed of the fork's unsigned Linux builds. One dedicated GitHub release holds the channel
++ * metadata for the newest build, so the installed app polls a URL that never carries a version
++ * and the release that ships the binary stays versioned.
++ */
++const LINUX_UPDATE_FEED_DEFAULT = 'https://github.com/NicoKam/deepseek-harness/releases/download/linux-feed/'
++
+ /**
+  * Create electron-builder configuration from one release environment.
+  * @param {NodeJS.ProcessEnv} env - Packaging environment.
+@@ -66,7 +73,7 @@ export function createElectronBuilderConfig(
    if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
    const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
    const packagesWindows = resolvedPlatform === 'win32'
@@ -82,9 +96,33 @@ index a777a058..441fbfb2 100644
    if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
    const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
    if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
-@@ -122,7 +122,8 @@ export function createElectronBuilderConfig(
+@@ -99,7 +106,14 @@ export function createElectronBuilderConfig(
+   if (windowsSigner !== undefined) {
+     installWindowsNsisBootstrapSigner({ sign: windowsSigner })
+   }
+-  const update = unsigned ? undefined : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
++  // Unsigned builds have no signed COS feed, but the Linux AppImage still publishes `app-update.yml`
++  // and the channel metadata: electron-updater replaces the running AppImage in place, so this is the
++  // one platform that can update without a signature to verify against.
++  const update = unsigned
++    ? (resolvedPlatform === 'linux'
++        ? { channel: 'nightly', publicUrl: env.DSH_DESKTOP_LINUX_UPDATE_FEED ?? LINUX_UPDATE_FEED_DEFAULT }
++        : undefined)
++    : resolveDesktopAutoUpdateConfig(env, resolvedPlatform, resolvedArch)
+   if (preparedRuntime !== undefined) buildPaths.dsh = preparedRuntime
+   // electron-builder merges extraMetadata into the packaged manifest, so a build version here reaches
+   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
+@@ -120,9 +134,15 @@ export function createElectronBuilderConfig(
+     // The default copyright uses author.name; this line names the product instead.
+     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
      // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-     artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+-    artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
++    // Linux drops the version: electron-updater rewrites the running AppImage under the same name, so
++    // the desktop entry and any launcher pointing at it survive an update. Every other platform keeps
++    // the version, where the installer carries its own identity.
++    artifactName: resolvedPlatform === 'linux'
++      ? `deepseek-harness-\${os}-\${arch}${output.suffix}.\${ext}`
++      : `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
      directories: { output: output.directory },
 -    asar: true,
 +    // Linux Host runs on the bundled Node, which cannot read ASAR, so its application directory stays unpacked.
@@ -92,7 +130,7 @@ index a777a058..441fbfb2 100644
      electronDist: buildPaths.electron,
      electronFuses: { runAsNode: true },
      beforeBuild: async () => {
-@@ -255,7 +256,9 @@ export function createElectronBuilderConfig(
+@@ -255,7 +275,9 @@ export function createElectronBuilderConfig(
        target: ['nsis'],
      },
      linux: {
@@ -103,7 +141,7 @@ index a777a058..441fbfb2 100644
      },
      nsis: {
 diff --git a/apps/desktop/scripts/prepare-cli.ts b/apps/desktop/scripts/prepare-cli.ts
-index d2b9e142..588aadd4 100644
+index d2b9e14200..588aadd457 100644
 --- a/apps/desktop/scripts/prepare-cli.ts
 +++ b/apps/desktop/scripts/prepare-cli.ts
 @@ -1,17 +1,36 @@
@@ -148,7 +186,7 @@ index d2b9e142..588aadd4 100644
 +  if (platform !== 'win32') chmodSync(command, 0o755)
  }
 diff --git a/apps/desktop/scripts/prepare-dsh.ts b/apps/desktop/scripts/prepare-dsh.ts
-index a0698880..7c3ec189 100644
+index a069888036..7c3ec18988 100644
 --- a/apps/desktop/scripts/prepare-dsh.ts
 +++ b/apps/desktop/scripts/prepare-dsh.ts
 @@ -44,7 +44,11 @@ const STORE_ROOT = BUILD_PATHS.pnpmStore
@@ -165,7 +203,7 @@ index a0698880..7c3ec189 100644
  
  function manifestVersion(path: string, subject: string): string {
 diff --git a/apps/desktop/scripts/prepare-runtime.ts b/apps/desktop/scripts/prepare-runtime.ts
-index 4e338532..2aae1a94 100644
+index 4e33853272..2aae1a943d 100644
 --- a/apps/desktop/scripts/prepare-runtime.ts
 +++ b/apps/desktop/scripts/prepare-runtime.ts
 @@ -17,23 +17,22 @@ import { prepareCommandLink } from './prepare-command-link.ts'
@@ -226,7 +264,7 @@ index 4e338532..2aae1a94 100644
      schemaVersion: 1,
      node: nodeVersion,
 diff --git a/apps/desktop/scripts/upload-target.ts b/apps/desktop/scripts/upload-target.ts
-index 831d8096..71b4ce27 100644
+index 831d8096f0..71b4ce2733 100644
 --- a/apps/desktop/scripts/upload-target.ts
 +++ b/apps/desktop/scripts/upload-target.ts
 @@ -85,7 +85,7 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
@@ -239,7 +277,7 @@ index 831d8096..71b4ce27 100644
      throw new DesktopUploadUsageError('Cannot load target dotenv; check the target dotenv file and release settings.')
    }
 diff --git a/apps/desktop/src/main.ts b/apps/desktop/src/main.ts
-index 92327109..3453ce7b 100644
+index 291ed08476..1997dfe6ad 100644
 --- a/apps/desktop/src/main.ts
 +++ b/apps/desktop/src/main.ts
 @@ -6,7 +6,7 @@ import type { DesktopChannelState, DesktopChannelChangeResult } from '@deepseek-
@@ -279,7 +317,7 @@ index 92327109..3453ce7b 100644
      // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
      // needs a transparent window background to show through the page.
      ...(process.platform === 'darwin' ? {
-@@ -1265,7 +1277,7 @@ async function main(): Promise<void> {
+@@ -1274,7 +1286,7 @@ async function main(): Promise<void> {
      ...(process.platform === 'win32' ? { icon: nativeImage.createFromPath(trayIconPath) } : {}),
    })
  
@@ -289,7 +327,7 @@ index 92327109..3453ce7b 100644
        assertDesktopSender(event, ['app'])
        if (mainWindow === undefined || event.sender !== mainWindow.webContents
 diff --git a/apps/desktop/src/preload-mandatory-overlay.ts b/apps/desktop/src/preload-mandatory-overlay.ts
-index 8fa1c7f3..7f6c55a4 100644
+index 8fa1c7f3e5..7f6c55a45e 100644
 --- a/apps/desktop/src/preload-mandatory-overlay.ts
 +++ b/apps/desktop/src/preload-mandatory-overlay.ts
 @@ -2,7 +2,7 @@
@@ -312,7 +350,7 @@ index 8fa1c7f3..7f6c55a4 100644
        frame = document.createElement('iframe')
        frame.title = state.locale.messages.mandatoryTitle
 diff --git a/apps/desktop/src/preload-windows.ts b/apps/desktop/src/preload-windows.ts
-index 5b9ed756..b0756969 100644
+index 5b9ed75661..b075696928 100644
 --- a/apps/desktop/src/preload-windows.ts
 +++ b/apps/desktop/src/preload-windows.ts
 @@ -1,12 +1,12 @@
@@ -350,7 +388,7 @@ index 5b9ed756..b0756969 100644
        document.head.removeEventListener('load', send, true)
      }, { once: true })
 diff --git a/apps/desktop/src/update-overlay.ts b/apps/desktop/src/update-overlay.ts
-index 0de12469..66f38640 100644
+index 0de12469a8..66f386406f 100644
 --- a/apps/desktop/src/update-overlay.ts
 +++ b/apps/desktop/src/update-overlay.ts
 @@ -1,7 +1,7 @@
@@ -372,7 +410,7 @@ index 0de12469..66f38640 100644
      }
      const focus = (): void => {
 diff --git a/apps/desktop/src/windows-layout.ts b/apps/desktop/src/windows-layout.ts
-index 0ba4ad5c..de2f0478 100644
+index 0ba4ad5c7e..de2f047820 100644
 --- a/apps/desktop/src/windows-layout.ts
 +++ b/apps/desktop/src/windows-layout.ts
 @@ -2,3 +2,6 @@
@@ -383,7 +421,7 @@ index 0ba4ad5c..de2f0478 100644
 +/** Platforms whose main window draws its caption inside Chromium's window-controls overlay. */
 +export const OVERLAY_CAPTION = process.platform === 'win32' || process.platform === 'linux'
 diff --git a/apps/desktop/tests/fixtures/pnpm-smoke.mjs b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
-index 5d16769a..d587ec3b 100644
+index 5d16769ab4..d587ec3b6d 100644
 --- a/apps/desktop/tests/fixtures/pnpm-smoke.mjs
 +++ b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
 @@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
