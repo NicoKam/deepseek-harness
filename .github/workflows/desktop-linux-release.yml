@@ -88,7 +88,12 @@ jobs:
           cp .github/linux-desktop/linux-desktop.patch /tmp/linux-desktop.patch
           git fetch --depth 1 https://github.com/deepseek-ai/deepseek-harness.git "refs/tags/${TAG}"
           git checkout -B linux-desktop-build FETCH_HEAD
-          git apply --verbose /tmp/linux-desktop.patch
+          # -C1 tolerates upstream editing the lines around a hunk; the patch itself keeps one line of
+          # context per side, so a rebase is only needed when the anchors themselves move or vanish.
+          if ! git apply --verbose -C1 /tmp/linux-desktop.patch; then
+            echo "::error::The Linux desktop patch no longer applies to ${TAG}. Rebase .github/linux-desktop/linux-desktop.patch onto it and push; the rejected hunks are listed above."
+            exit 1
+          fi
           # The GitHub App token cannot push a commit that carries workflow files, so the release
           # records the upstream tag and both commits instead of tagging a synthetic commit.
           {
