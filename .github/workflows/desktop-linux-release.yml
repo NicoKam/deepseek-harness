@@ -187,8 +187,10 @@ jobs:
           '
           # The client offers a nightly and a stable channel; this fork publishes one stream, so both
           # names serve the same metadata and neither selection ends in a missing-feed error.
-          cp "$metadata" nightly-linux.yml
-          cp "$metadata" stable-linux.yml
+          # electron-builder already names the file after the configured channel, so skip that copy.
+          for name in nightly-linux.yml stable-linux.yml; do
+            [ "$metadata" = "$name" ] || cp "$metadata" "$name"
+          done
           cat nightly-linux.yml
 
       - name: Publish the release
