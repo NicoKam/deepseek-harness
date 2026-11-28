@@ -275,6 +275,15 @@ index 0de1246..66f3864 100644
 -      const top = process.platform === 'win32' ? WINDOWS_TITLEBAR_HEIGHT : 0
 +      const top = OVERLAY_CAPTION ? WINDOWS_TITLEBAR_HEIGHT : 0
        view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) })
+diff --git a/apps/desktop/src/windows-layout.ts b/apps/desktop/src/windows-layout.ts
+index 0ba4ad5..de2f047 100644
+--- a/apps/desktop/src/windows-layout.ts
++++ b/apps/desktop/src/windows-layout.ts
+@@ -4 +4,4 @@
+ export const WINDOWS_TITLEBAR_HEIGHT = 40
++
++/** Platforms whose main window draws its caption inside Chromium's window-controls overlay. */
++export const OVERLAY_CAPTION = process.platform === 'win32' || process.platform === 'linux'
 diff --git a/apps/desktop/tests/fixtures/pnpm-smoke.mjs b/apps/desktop/tests/fixtures/pnpm-smoke.mjs
 index 5d16769..d587ec3 100644
 --- a/apps/desktop/tests/fixtures/pnpm-smoke.mjs
